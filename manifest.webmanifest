@@ -1,0 +1,17 @@
+{
+  "name": "Спортивний щоденник",
+  "short_name": "Щоденник",
+  "description": "Записуй тренування та дивись прогрес. Дані зберігаються на твоєму пристрої.",
+  "lang": "uk",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2B3DFF",
+  "theme_color": "#14171A",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
