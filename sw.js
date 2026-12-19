@@ -1,6 +1,6 @@
 /* Сервіс-воркер: застосунок відкривається без інтернету.
    Після оновлення файлів на GitHub збільш номер версії нижче (v1 → v2). */
-const V = 'sport-diary-v1';
+const V = 'sport-diary-v2';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

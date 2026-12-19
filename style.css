@@ -323,3 +323,11 @@ select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
   opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:calc(100vw - 36px);text-align:center;
 }
 #toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- таймер відпочинку, рекорди ---------- */
+#rest{position:fixed;z-index:70;top:calc(var(--sat) + 10px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:var(--ink);color:var(--paper);border-radius:28px;padding:6px 8px 6px 18px;box-shadow:0 8px 24px rgba(20,23,26,.3);overflow:hidden;white-space:nowrap}
+#rest::before{content:"";position:absolute;left:0;bottom:0;height:3px;width:var(--p,0%);background:var(--accent);transition:width .25s linear}
+#restT{font-size:22px;font-weight:800;min-width:56px}
+#rest button{height:40px;min-width:44px;padding:0 12px;border-radius:20px;background:rgba(255,255,255,.14);font-weight:700;font-size:14px}
+.pr{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:10px;background:var(--accent);color:#fff;font-size:12px;font-weight:800;vertical-align:middle}
+select.mini{width:auto;min-height:40px;padding:8px 34px 8px 12px;font-size:15px}

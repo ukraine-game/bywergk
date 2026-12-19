@@ -61,7 +61,7 @@ const DB_NAME = 'sport-diary', STORE = 'kv', SKEY = 'state', LS_KEY = 'sport-dia
 
 function defaultState() {
   return { v: 1, profile: null, entries: [], weights: {}, lastBackup: 0, updatedAt: 0,
-    settings: { sound: true, installHintDismissed: false, backupSnoozeUntil: 0 } };
+    settings: { sound: true, restSec: 90, installHintDismissed: false, backupSnoozeUntil: 0 } };
 }
 
 function cleanEntry(e) {
@@ -251,6 +251,25 @@ function summary(e) {
   }
   return `${fmt(e.sets)} × ${fmt(e.reps)}` + (e.weight > 0 ? ` по ${fmt(e.weight)} кг` : ', власна вага');
 }
+const est1RM = e => e.weight > 0 ? e.weight * (1 + Math.min(e.reps || 1, 12) / 30) : 0;
+function isPR(e) {
+  if (e.type !== 'strength' || !(e.weight > 0)) return false;
+  const k = key(e.name), mine = est1RM(e); let best = 0, any = false;
+  for (const o of state.entries) {
+    if (o.id === e.id || o.type !== 'strength' || key(o.name) !== k) continue;
+    if (o.date < e.date || (o.date === e.date && o.ts < e.ts)) { any = true; best = Math.max(best, est1RM(o)); }
+  }
+  return any && mine > best + 0.01;
+}
+function records() {
+  const m = new Map();
+  for (const e of state.entries) {
+    if (e.type !== 'strength' || !(e.weight > 0)) continue;
+    const k = key(e.name), v = est1RM(e), o = m.get(k);
+    if (!o || v > o.v) m.set(k, { name: e.name, v, e });
+  }
+  return [...m.values()].sort((a, b) => b.v - a.v).slice(0, 6);
+}
 function metricVal(e, metric) {
   if (e.type === 'cardio') return { v: e.duration || 0, unit: 'хв' };
   if (metric === 'vol') return { v: volume(e), unit: e.weight > 0 ? 'кг' : 'повт.' };
@@ -351,7 +370,7 @@ function viewDiary() {
 
   const rows = list.map(e => `
     <div class="row-e" role="button" tabindex="0" data-act="edit" data-id="${esc(e.id)}">
-      <div><div class="e-name">${esc(e.name)}</div><div class="e-meta">${esc(summary(e))}</div>${e.note ? `<div class="e-note">${esc(e.note)}</div>` : ''}</div>
+      <div><div class="e-name">${esc(e.name)}${isPR(e) ? '<span class="pr">Рекорд</span>' : ''}</div><div class="e-meta">${esc(summary(e))}</div>${e.note ? `<div class="e-note">${esc(e.note)}</div>` : ''}</div>
       ${e.type === 'strength' && e.weight > 0 ? `<div class="e-vol">${fmt(volume(e))}<small>кг</small></div>` : ''}
     </div>`).join('');
 
@@ -464,10 +483,12 @@ function viewProfile() {
     <div class="fact"><small>Днів з тренуванням</small><b>${trainDays}</b></div>
   </div>
   <button class="btn soft block" data-act="editProfile">Редагувати профіль</button>
+  ${(() => { const r = records(); return r.length ? `<section class="psec"><h2>Особисті рекорди</h2><p>Розрахунковий максимум на один повтор.</p>${r.map(x => `<div class="setrow"><span>${esc(x.name)}</span><span class="v"><b style="color:var(--ink)">${fmt(x.v)} кг</b>, з ${fmt(x.e.weight)} × ${fmt(x.e.reps)}</span></div>`).join('')}</section>` : ''; })()}
 
   <section class="psec">
     <h2>Звук</h2>
     <div class="setrow"><span>Звук заставки та збереження</span><label class="switch"><input type="checkbox" data-change="sound" ${state.settings.sound ? 'checked' : ''} aria-label="Звук"><i></i></label></div>
+    <div class="setrow"><span>Таймер відпочинку після підходу</span><select class="mini" data-change="restSec" aria-label="Таймер відпочинку">${[[0, 'Вимкнено'], [60, '1 хв'], [90, '1,5 хв'], [120, '2 хв'], [180, '3 хв']].map(([s, l]) => `<option value="${s}"${state.settings.restSec === s ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
   </section>
 
   <section class="psec">
@@ -648,8 +669,28 @@ function submitEntry(f) {
   if (id) { const i = state.entries.findIndex(e => e.id === id); if (i >= 0) { const old = state.entries[i]; state.entries[i] = { id: old.id, ts: old.ts, ...o }; } }
   else state.entries.push({ id: uid(), ts: Date.now(), ...o });
   ui.lastType = type; ui.date = date; save();
-  closeSheet(); render(); toast(id ? 'Зміни збережено' : 'Вправу додано'); ding(); buzz();
+  const saved = id ? state.entries.find(e => e.id === id) : state.entries[state.entries.length - 1];
+  const pr = !!saved && isPR(saved);
+  closeSheet(); render(); toast(pr ? 'Новий рекорд!' : id ? 'Зміни збережено' : 'Вправу додано'); ding(); if (pr) setTimeout(ding, 260); buzz();
+  if (!id && type === 'strength' && state.settings.restSec > 0) restStart(state.settings.restSec);
 }
+
+/* ---------- таймер відпочинку ---------- */
+let rest = null;
+function beep() {
+  const c = actx; if (!c || !state.settings.sound || c.state !== 'running') return;
+  const t = c.currentTime; [0, .22, .44].forEach(d => tone(c, c.destination, 'sine', 880, 880, t + d, 0.01, 0.25, 0.15));
+}
+function restStop() { if (rest) { clearInterval(rest.iv); rest = null; } const el = $('#rest'); if (el) el.hidden = true; }
+function restTick() {
+  if (!rest) return;
+  const left = Math.ceil((rest.end - Date.now()) / 1000), el = $('#rest');
+  if (left <= 0) { restStop(); beep(); buzz(); toast('Відпочинок завершено. Наступний підхід!'); return; }
+  if (!el) return;
+  el.hidden = false; $('#restT').textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
+  el.style.setProperty('--p', Math.min(100, (1 - left / rest.total) * 100) + '%');
+}
+function restStart(sec) { restStop(); rest = { end: Date.now() + sec * 1000, total: sec, iv: setInterval(restTick, 250) }; restTick(); }
 
 /* ---------- збереження профілю ---------- */
 function resizeImage(file, size = 320) {
@@ -729,6 +770,8 @@ const actions = {
     src.forEach(e => state.entries.push({ ...e, id: uid(), ts: ts++, date: ui.date }));
     save(); render(); toast('Тренування скопійовано'); ding();
   },
+  restAdd: el => { if (!rest) return; rest.end += Number(el.dataset.n) * 1000; rest.total = Math.max(rest.total, Math.ceil((rest.end - Date.now()) / 1000)); restTick(); },
+  restSkip: () => restStop(),
   period: el => { ui.period = Number(el.dataset.n); render(); },
   metric: el => { ui.metric = el.dataset.m; render(); },
   editProfile: () => { ui.editProfile = true; render(true); },
@@ -753,6 +796,7 @@ const changes = {
     state.weights[ui.date] = v; save(); render(); toast('Вагу збережено');
   },
   exercise: el => { ui.exercise = el.value; render(); },
+  restSec: el => { state.settings.restSec = Number(el.value); save(); },
   sound: el => { state.settings.sound = el.checked; save(); if (el.checked) { getCtx(); ding(); } },
   entryType: el => { $('.sheet').dataset.type = el.value; updateChips(); updateHint(); },
   photo: async el => {
@@ -826,6 +870,7 @@ function runSplash() {
 
 function showApp() {
   $('#app').hidden = false;
+  if (!$('#rest')) document.body.insertAdjacentHTML('beforeend', '<div id="rest" hidden><span id="restT">0:00</span><button data-act="restAdd" data-n="-15" aria-label="Мінус 15 секунд">−15</button><button data-act="restAdd" data-n="15" aria-label="Плюс 15 секунд">+15</button><button data-act="restSkip">Пропустити</button></div>');
   $$('[data-ic]').forEach(s => { s.innerHTML = ic(s.dataset.ic); });
   render(true);
   if (state.profile) requestPersist();
